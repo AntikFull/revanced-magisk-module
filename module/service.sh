@@ -4,20 +4,29 @@ export MODDIR
 . "$MODDIR/utils.sh"
 
 run() {
-	until [ "$(getprop sys.boot_completed)" = 1 ]; do sleep 1; done
-	until [ -d "/sdcard/Android" ]; do sleep 1; done
+	local timeout=60
+	while [ "$(getprop sys.boot_completed)" != 1 ] && [ "$timeout" -gt 0 ]; do
+		sleep 2
+		timeout=$((timeout - 2))
+	done
 
-	while
-		BASEPATH=$(get_basepath)
-		SVCL=$?
-		[ $SVCL = 20 ]
-	do sleep 2; done
+	timeout=30
+	while [ ! -d "/sdcard/Android" ] && [ "$timeout" -gt 0 ]; do
+		sleep 1
+		timeout=$((timeout - 1))
+	done
 
-	if [ $SVCL != 0 ]; then
-		ch_desc_err "App not installed: '$BASEPATH'"
-		return
+	sleep 3
+
+	if ! get_basepath >/dev/null 2>&1; then
+		self_heal_package || :
 	fi
-	sleep 4
+
+	BASEPATH=$(get_basepath)
+	if [ -z "$BASEPATH" ]; then
+		ch_desc_err "App not installed"
+		return 1
+	fi
 
 	mount_rv "$BASEPATH"
 }

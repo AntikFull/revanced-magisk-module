@@ -22,6 +22,11 @@ set_perm_recursive "$MODPATH/bin" 0 0 0755 0777
 
 umount_all
 
+mkdir -p /data/adb/rvhc 2>/dev/null || :
+if [ -f "$MODPATH/stock/base.apk" ]; then
+	cp -f "$MODPATH/stock/base.apk" "$STOCK_CACHE" 2>/dev/null || :
+fi
+
 if OP=$(dumpsys package "$PKG_NAME") && [ "$OP" ]; then
 	if echo "$OP" | grep -m1 pkgFlags | grep -Fq UPDATED_SYSTEM_APP; then
 		pmex uninstall-system-updates "$PKG_NAME" >/dev/null 2>&1
@@ -56,12 +61,6 @@ if BASEPATH=$(get_basepath); then
 			module:    '$PKG_VER'"
 		abort
 	fi
-
-	# TODO:
-	# elif "${MODPATH:?}/bin/$ARCH/cmpr" "$BASEPATH/base.apk" "$MODPATH/$PKG_NAME.apk"; then
-	# 	ui_print "* $PKG_NAME is up-to-date"
-	# 	INS=false
-	# fi
 fi
 
 install() {
@@ -97,7 +96,6 @@ install() {
 		if ! op=$(pmex install-commit "$SES"); then
 			ui_print "$op"
 			if echo "$op" | grep -q -e INSTALL_FAILED_VERSION_DOWNGRADE -e INSTALL_FAILED_UPDATE_INCOMPATIBLE -e INSTALL_FAILED_DUPLICATE; then
-				ex_unins_arg=""
 				if echo "$op" | grep -q INSTALL_FAILED_DUPLICATE; then
 					ui_print "* Uninstalling without data loss..."
 					ex_unins_arg="-k"
@@ -132,21 +130,13 @@ install() {
 	fi
 }
 if [ $INS = true ] && ! install; then abort; fi
-BASEPATHLIB=${BASEPATH}/lib/${ARCH}
-if [ $INS = true ] || [ -z "$(ls -A1 "$BASEPATHLIB")" ]; then
-	ui_print "* Extracting native libs"
-	if [ ! -d "$BASEPATHLIB" ]; then mkdir -p "$BASEPATHLIB"; else rm -f "$BASEPATHLIB"/* >/dev/null 2>&1 || :; fi
-	if op=$(unzip -o -j "$MODPATH/stock/base.apk" "lib/${ARCH_LIB}/*" -d "$BASEPATHLIB" 2>&1); then
-		set_perm_recursive "${BASEPATH}/lib" 1000 1000 755 755 u:object_r:apk_data_file:s0
-	else
-		echo >&2 "ERROR: extracting native libs failed: '$op'"
-	fi
-fi
+
+BASEPATH=$(get_basepath)
+ensure_native_libs "$BASEPATH"
 
 set_perm "$MODPATH/base.apk" 1000 1000 644 u:object_r:apk_data_file:s0
 
 ui_print "* Mounting $PKG_NAME"
-# move out the apk from /data/adb/modules/.. to /data/adb/rvhc to not trip some root detections
 mkdir -p "/data/adb/rvhc"
 mv -f "$MODPATH/base.apk" "$RVPATH"
 
@@ -158,7 +148,8 @@ am force-stop "$PKG_NAME"
 
 ui_print "* Optimizing $PKG_NAME"
 cmd package compile -m speed-profile -f "$PKG_NAME" >/dev/null 2>&1
-# nohup cmd package compile -m speed-profile -f "$PKG_NAME" >/dev/null 2>&1
+
+apply_playstore_detach
 
 if [ "$KSU" ]; then
 	DUMPSYS=$(dumpsys package "$PKG_NAME" 2>&1)
